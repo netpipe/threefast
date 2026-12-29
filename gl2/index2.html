@@ -69,6 +69,7 @@
   .pause:hover{border-color:var(--amber)}
 
   .nogl{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:50}
+  .nogl[hidden]{display:none}
   .nogl div{max-width:560px;border:1px solid var(--line);padding:24px;border-radius:8px}
   .nogl h2{font-family:'Chakra Petch',sans-serif;margin:0 0 10px;color:var(--amber)}
   .nogl p{font-size:12px;line-height:1.7;color:var(--dim);margin:0;white-space:pre-wrap}
@@ -180,7 +181,7 @@ void main(){
   vec3 p = aPos; p.xz = R * p.xz; p *= vec3(0.8, sy, 0.8);
   vec3 n = aNor; n.xz = R * n.xz;
 
-  vec3 world = vec3(aCell.x * 2.0, h * 1.1 + p.y + sy * 0.5, aCell.y * 2.0);
+  vec3 world = vec3(aCell.x * 2.0 + p.x, h * 1.1 + p.y + sy * 0.5, aCell.y * 2.0 + p.z);   // + the cube's own x/z (it collapsed to a line without them)
   vec4 vp = uView * vec4(world, 1.0);
   vDist = length(vp.xyz);
   gl_Position = uProj * vp;
@@ -249,14 +250,15 @@ function cube(){
 const PRESETS = [64, 128, 256, 320];
 const MAX = PRESETS[3];
 const cells = new Float32Array(MAX * MAX * 2);
-{
-  const half = (MAX - 1) / 2;
-  for (let z = 0; z < MAX; z++)
-    for (let x = 0; x < MAX; x++){
-      const i = (z * MAX + x) * 2;
+function fillCells(n){                 // a centred n x n block at the START of the buffer (the draw uses the first n*n instances)
+  const half = (n - 1) / 2;
+  for (let z = 0; z < n; z++)
+    for (let x = 0; x < n; x++){
+      const i = (z * n + x) * 2;
       cells[i] = x - half; cells[i+1] = z - half;
     }
 }
+fillCells(256);
 
 const vao = gl.createVertexArray();
 gl.bindVertexArray(vao);
@@ -264,8 +266,9 @@ gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
 gl.bufferData(gl.ARRAY_BUFFER, cube(), gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
 gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
-gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-gl.bufferData(gl.ARRAY_BUFFER, cells, gl.STATIC_DRAW);
+const cellBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, cellBuf);
+gl.bufferData(gl.ARRAY_BUFFER, cells, gl.DYNAMIC_DRAW);
 gl.enableVertexAttribArray(2);
 gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 8, 0);
 gl.vertexAttribDivisor(2, 1);          // advance once per INSTANCE
@@ -336,6 +339,9 @@ function setCounts(){
 }
 function setPreset(i){
   grid = PRESETS[i];
+  fillCells(grid);                     // re-centre the cells for this density
+  gl.bindBuffer(gl.ARRAY_BUFFER, cellBuf);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, cells, 0, grid * grid * 2);
   document.querySelectorAll('#presets button').forEach((b,j) => b.classList.toggle('on', j===i));
   setCounts();
 }

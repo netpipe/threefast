@@ -411,9 +411,10 @@ function MeshLambertMaterial(o={}){
 }
 function MeshBasicMaterial(o={}){ this.color=hex2rgb(o.color??0xffffff); }
 function AmbientLight(color=0xffffff,intensity=0.5,ground=0x1c262c){
-  this.visible=true;                                 // ← add this line
+  Object3D.call(this);                               // a scene child like the other lights (scene.updateMatrixWorld walks every child)
   this.color=hex2rgb(color); this.ground=hex2rgb(ground); this.intensity=intensity;
 }
+AmbientLight.prototype=Object.create(Object3D.prototype);
 function DirectionalLight(color=0xffffff,intensity=1){
   Object3D.call(this); this.color=hex2rgb(color); this.intensity=intensity; this.position.set(5,8,4); }
 DirectionalLight.prototype=Object.create(Object3D.prototype);
@@ -616,7 +617,7 @@ CanvasRenderer.prototype._rasterMesh=function(m,camera,ve,focal,halfH,cx,cy,NEAR
         let lx=L.x-fx,ly=L.y-fy,lz=L.z-fz;
         const dl=Math.sqrt(lx*lx+ly*ly+lz*lz)||1;
         let d=(nx*lx+ny*ly+nz*lz)/dl; if(d<=0) continue;
-        let a=Math.max(0,1-dl/L.dist); a*=a*L.intensity;
+        let a=Math.max(0,1-dl/L.dist); a*=a;          // L.r/g/b already include the light's intensity
         r+=mat.color.r*L.r*d*a; gg+=mat.color.g*L.g*d*a; b+=mat.color.b*L.b*d*a;
       }
       let er=mat.emissive.r, eg=mat.emissive.g, eb=mat.emissive.b;
@@ -660,7 +661,7 @@ CanvasRenderer.prototype.pick=function(x,y){
    demo application
    ================================================================ */
 const T5={Scene,PerspectiveCamera,Mesh,Points,PointsMaterial,Object3D,
-  BoxGeometry,SphereGeometry,ConeGeometry,TorusGeometry,IcosahedronGeometry,
+  BoxGeometry,SphereGeometry,ConeGeometry,TorusGeometry,IcosahedronGeometry,FloorGeometry,
   MeshLambertMaterial,MeshBasicMaterial,AmbientLight,DirectionalLight,PointLight,CanvasRenderer};
 
 const canvas=document.getElementById('view');
