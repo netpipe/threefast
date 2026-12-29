@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WAVEFIELD — raw WebGL2, one draw call</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#071a24; --ink:#d7ebe9; --dim:#6e8b90; --cyan:#5fe0d3; --amber:#ffb454;
+    --line:rgba(95,224,211,.16); --panel:rgba(4,15,21,.84);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);overflow:hidden;
+    font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;-webkit-font-smoothing:antialiased}
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+  #gl:active{cursor:grabbing}
+  .vignette{position:fixed;inset:0;pointer-events:none;
+    background:radial-gradient(130% 100% at 50% 38%, transparent 55%, rgba(1,6,9,.62) 100%)}
+  .hud{position:fixed;z-index:5;pointer-events:none}
+
+  .tl{top:22px;left:24px;max-width:440px}
+  .overline{font-size:10px;letter-spacing:.32em;color:var(--amber);font-weight:500}
+  h1{font-family:'Chakra Petch','Segoe UI',system-ui,sans-serif;font-weight:700;
+    font-size:clamp(28px,4vw,44px);letter-spacing:.05em;margin:6px 0 0;line-height:1}
+  h1 span{color:var(--cyan)}
+  .rule{width:52px;height:3px;background:var(--amber);margin:10px 0 12px}
+  .sub{margin:0;font-size:12px;line-height:1.65;color:var(--dim)}
+  .sub b{color:var(--ink);font-weight:500}
+
+  .panel{pointer-events:auto;background:var(--panel);border:1px solid var(--line);
+    border-radius:6px;padding:12px 14px}
+  .tr{top:22px;right:24px;width:252px}
+  .phead{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+  .dot{width:8px;height:8px;border-radius:50%;background:#3ddc84;animation:pulse 1.8s infinite}
+  .dot.halt{background:var(--amber);animation:none}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(61,220,132,.45)}
+    70%{box-shadow:0 0 0 7px rgba(61,220,132,0)}100%{box-shadow:0 0 0 0 rgba(61,220,132,0)}}
+  .plabel{font-size:10px;letter-spacing:.26em;color:var(--dim)}
+  .fpsrow{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;
+    border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:8px}
+  .fps{font-family:'Chakra Petch',sans-serif;font-weight:700;font-size:38px;line-height:.9}
+  .fps small{display:block;font-family:'IBM Plex Mono',monospace;font-weight:500;
+    font-size:9px;letter-spacing:.3em;color:var(--dim);margin-top:5px}
+  #fps.good{color:var(--cyan)} #fps.mid{color:var(--amber)} #fps.bad{color:#ff6b6b}
+  .row{display:flex;justify-content:space-between;font-size:11px;padding:3px 0;color:var(--dim)}
+  .row b{color:var(--ink);font-weight:500}
+  .row b.amber{color:var(--amber)}
+
+  .bl{left:24px;bottom:20px;max-width:400px}
+  .legend{margin:0 0 7px;font-size:11px;color:var(--dim)}
+  kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;
+    padding:1px 5px;font-size:10px;color:var(--cyan);background:rgba(95,224,211,.06)}
+  .note{margin:0;font-size:10.5px;line-height:1.6;color:#48626a}
+  .note code{color:var(--cyan)}
+
+  .br{right:24px;bottom:20px;display:flex;gap:8px;align-items:center;pointer-events:auto}
+  .btns{display:flex;gap:6px}
+  button{font:inherit;font-size:11px;letter-spacing:.08em;color:var(--dim);
+    background:rgba(4,15,21,.84);border:1px solid var(--line);border-radius:5px;
+    padding:8px 11px;cursor:pointer;
+    transition:transform .15s, border-color .15s, color .15s, background .15s}
+  button:hover{transform:translateY(-2px);border-color:var(--cyan);color:var(--ink)}
+  button.on{background:var(--amber);border-color:var(--amber);color:#08141a;font-weight:700}
+  .pause{border-color:rgba(255,180,84,.4);color:var(--amber)}
+  .pause:hover{border-color:var(--amber)}
+
+  .nogl{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:50}
+  .nogl div{max-width:440px;border:1px solid var(--line);padding:24px;border-radius:8px}
+  .nogl h2{font-family:'Chakra Petch',sans-serif;margin:0 0 10px;color:var(--amber)}
+  .nogl p{font-size:12px;line-height:1.7;color:var(--dim);margin:0;white-space:pre-wrap}
+
+  @media (max-width:760px){
+    .tl{left:16px;top:14px;right:150px;max-width:none}
+    .sub{display:none}
+    .tr{top:14px;right:14px;width:172px;padding:10px}
+    .row span{display:none}
+    #spark{display:none}
+    .bl{left:16px;bottom:16px}
+    .note{display:none}
+    .br{right:14px;bottom:14px;flex-wrap:wrap;justify-content:flex-end;max-width:60vw}
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div class="vignette"></div>
+
+<header class="hud tl">
+  <div class="overline">RAW WEBGL2 &middot; ZERO DEPENDENCIES &middot; NO SCENE GRAPH</div>
+  <h1>WAVE<span>FIELD</span></h1>
+  <div class="rule"></div>
+  <p class="sub"><b id="triSub">580,800</b> triangles in motion — every cube is animated in the
+  vertex shader while the CPU submits a single instanced draw call per frame.</p>
+</header>
+
+<aside class="hud panel tr">
+  <div class="phead"><span class="dot" id="dot"></span><span class="plabel" id="statLabel">LIVE</span></div>
+  <div class="fpsrow">
+    <div class="fps"><span id="fps">&mdash;</span><small>FPS</small></div>
+    <canvas id="spark"></canvas>
+  </div>
+  <div class="rows">
+    <div class="row"><span>frame time</span><b id="ms">&mdash;</b></div>
+    <div class="row"><span>cpu submit</span><b id="sub">&mdash;</b></div>
+    <div class="row"><span>instances</span><b id="inst">&mdash;</b></div>
+    <div class="row"><span>triangles</span><b id="tris">&mdash;</b></div>
+    <div class="row"><span>draw calls</span><b class="amber">1</b></div>
+    <div class="row"><span>geometry</span><b>864 B static</b></div>
+    <div class="row"><span>resolution</span><b id="res">&mdash;</b></div>
+  </div>
+</aside>
+
+<div class="hud bl">
+  <p class="legend"><kbd>drag</kbd> orbit &nbsp;<kbd>wheel</kbd> zoom &nbsp;<kbd>space</kbd> pause &nbsp;<kbd>1&ndash;4</kbd> density</p>
+  <p class="note">all motion derives from one <code>uTime</code> uniform on the GPU —
+  no per-object JS, no matrix math on the CPU, zero allocations per frame.</p>
+</div>
+
+<div class="hud br">
+  <div class="btns" id="presets">
+    <button data-i="0">64&sup2;</button>
+    <button data-i="1">128&sup2;</button>
+    <button data-i="2" class="on">220&sup2;</button>
+    <button data-i="3">320&sup2;</button>
+  </div>
+  <button id="pauseBtn" class="pause">&#10074;&#10074; PAUSE</button>
+</div>
+
+<div id="nogl" class="nogl" hidden>
+  <div><h2>Can&rsquo;t start the renderer</h2><p id="noglMsg"></p></div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const canvas = $('gl');
+function fail(msg){ $('noglMsg').textContent = msg; $('nogl').hidden = false; }
+
+/* ---------- context ---------- */
+const gl = canvas.getContext('webgl2', { antialias:true, powerPreference:'high-performance' });
+if (!gl) { fail('This browser has no WebGL2. Chrome, Firefox and Safari 15+ all ship it — update the browser or enable hardware acceleration.'); return; }
+
+/* ---------- shaders: all animation lives here, on the GPU ---------- */
+const VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNor;
+uniform mat4 uProj, uView;
+uniform float uTime, uGrid;
+out vec3 vCol; out float vDist; out float vShade;
+
+void main(){
+  float N  = uGrid;
+  float id = float(gl_InstanceID);
+  float gx = mod(id, N)   - (N - 1.0) * 0.5;   // grid coords derived in-shader:
+  float gz = floor(id/N)  - (N - 1.0) * 0.5;   // no instance buffers at all
+
+  float t = uTime;
+  float d = length(vec2(gx, gz));
+  float h = sin(gx * 0.40 + t * 0.9) * cos(gz * 0.36 - t * 0.7) * 1.15
+          + sin((gx + gz) * 0.21 + t * 0.55) * 0.75
+          + sin(d * 0.55 - t * 1.5) * 0.95;
+  float hn = clamp(h * 0.175 + 0.5, 0.0, 1.0);
+
+  float r  = fract(sin(id * 12.9898) * 43758.5453);      // per-instance hash
+  float an = t * (0.25 + r * 0.5) + r * 6.28318;
+  mat2 R = mat2(cos(an), -sin(an), sin(an), cos(an));
+
+  float sy = 0.6 + hn * hn * 3.4;                        // bars grow on wave crests
+  vec3 p = aPos; p.xz = R * p.xz; p *= vec3(0.8, sy, 0.8);
+  vec3 n = aNor; n.xz = R * n.xz;
+
+  vec3 world = vec3(gx * 2.0, h * 1.1 + p.y + sy * 0.5, gz * 2.0);
+  vec4 vp = uView * vec4(world, 1.0);
+  vDist = length(vp.xyz);
+  gl_Position = uProj * vp;
+
+  float ndl = max(dot(n, normalize(vec3(0.35, 0.8, 0.45))), 0.0);
+  vShade = 0.30 + 0.70 * ndl;
+
+  vec3 col = mix(vec3(0.027,0.145,0.200), vec3(0.047,0.420,0.470), smoothstep(0.05,0.45,hn));
+  col = mix(col, vec3(0.360,0.900,0.840), smoothstep(0.50,0.80,hn));
+  col = mix(col, vec3(1.000,0.660,0.300), smoothstep(0.86,1.00,hn));
+  vCol = col * (0.92 + 0.16 * r);
+}`;
+
+const FS = `#version 300 es
+precision highp float;
+in vec3 vCol; in float vDist; in float vShade;
+uniform vec3 uFog;
+out vec4 o;
+void main(){
+  vec3 c = vCol * vShade;
+  o = vec4(mix(c, uFog, smoothstep(38.0, 92.0, vDist)), 1.0);
+}`;
+
+function sh(type, src){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+let prog;
+try {
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+} catch(e){ fail('Shader compile/link failed:\n' + e.message); return; }
+
+gl.useProgram(prog);
+const U = {};
+for (const name of ['uProj','uView','uTime','uGrid','uFog']) U[name] = gl.getUniformLocation(prog, name);
+
+/* ---------- geometry: one cube, 864 bytes, uploaded once ---------- */
+function cube(){
+  const F = [
+    [[ 1,0,0],[0,1,0],[0,0,1]], [[-1,0,0],[0,1,0],[0,0,1]],
+    [[ 0,1,0],[0,0,1],[1,0,0]], [[ 0,-1,0],[0,0,1],[1,0,0]],
+    [[ 0,0,1],[1,0,0],[0,1,0]], [[ 0,0,-1],[1,0,0],[0,1,0]],
+  ];
+  const v = [];
+  for (const [n,u,w] of F){
+    const C = (a,b) => [0,1,2].map(i => 0.5*(n[i] + u[i]*a + w[i]*b));
+    const A=C(1,1), B=C(-1,1), D=C(-1,-1), E=C(1,-1);
+    for (const p of [A,B,D, A,D,E]) v.push(...p, ...n);
+  }
+  return new Float32Array(v);
+}
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, cube(), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+gl.enable(gl.DEPTH_TEST);
+gl.disable(gl.CULL_FACE);
+const FOG = [7/255, 26/255, 36/255];
+gl.clearColor(FOG[0], FOG[1], FOG[2], 1);
+gl.uniform3f(U.uFog, FOG[0], FOG[1], FOG[2]);
+
+/* ---------- tiny matrix kit (the only "engine" code) ---------- */
+const proj = new Float32Array(16), view = new Float32Array(16);
+function persp(m, fov, asp, n, f){
+  const t = 1/Math.tan(fov/2), d = 1/(n-f);
+  m.fill(0); m[0]=t/asp; m[5]=t; m[10]=(f+n)*d; m[11]=-1; m[14]=2*f*n*d;
+}
+function lookAt(m, ex, ey, ez){
+  let zx=ex, zy=ey, zz=ez, l=Math.hypot(zx,zy,zz)||1; zx/=l; zy/=l; zz/=l;
+  let xx=zz, xy=0, xz=-zx; l=Math.hypot(xx,xz)||1; xx/=l; xz/=l;
+  const yx=zy*xz, yy=zz*xx-zx*xz, yz=-zy*xx;
+  m[0]=xx;m[1]=yx;m[2]=zx;m[3]=0; m[4]=xy;m[5]=yy;m[6]=zy;m[7]=0;
+  m[8]=xz;m[9]=yz;m[10]=zz;m[11]=0;
+  m[12]=-(xx*ex+xy*ey+xz*ez); m[13]=-(yx*ex+yy*ey+yz*ez); m[14]=-(zx*ex+zy*ey+zz*ez); m[15]=1;
+}
+
+/* ---------- camera + input ---------- */
+let yaw=0.9, pitch=0.60, dist=74, tYaw=yaw, tPitch=pitch, tDist=dist;
+const clampP = v => Math.min(1.45, Math.max(0.15, v));
+const clampD = v => Math.min(180, Math.max(20, v));
+let lastInput = performance.now();
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const pts = new Map(); let pinch = 0;
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  lastInput = performance.now();
+});
+canvas.addEventListener('pointermove', e => {
+  const p = pts.get(e.pointerId); if (!p) return;
+  const dx = e.clientX-p.x, dy = e.clientY-p.y; p.x = e.clientX; p.y = e.clientY;
+  lastInput = performance.now();
+  if (pts.size === 1){ tYaw -= dx*0.005; tPitch = clampP(tPitch + dy*0.004); }
+  else if (pts.size === 2){
+    const [a,b] = [...pts.values()];
+    const d = Math.hypot(a.x-b.x, a.y-b.y);
+    if (pinch) tDist = clampD(tDist * pinch / d);
+    pinch = d;
+  }
+});
+const end = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = 0; };
+canvas.addEventListener('pointerup', end);
+canvas.addEventListener('pointercancel', end);
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  tDist = clampD(tDist * Math.exp(e.deltaY * 0.0012));
+  lastInput = performance.now();
+}, { passive:false });
+
+/* ---------- presets ---------- */
+const PRESETS = [64, 128, 220, 320];
+let grid = 220;
+const fmt = n => n.toLocaleString('en-US');
+function setCounts(){
+  const inst = grid*grid, tris = inst*12;
+  $('inst').textContent = fmt(inst);
+  $('tris').textContent = fmt(tris);
+  $('triSub').textContent = fmt(tris);
+}
+function setPreset(i){
+  grid = PRESETS[i];
+  document.querySelectorAll('#presets button').forEach((b,j) => b.classList.toggle('on', j===i));
+  setCounts();
+}
+document.querySelectorAll('#presets button').forEach(b =>
+  b.addEventListener('click', () => { setPreset(+b.dataset.i); b.blur(); }));
+
+/* ---------- resize ---------- */
+function resize(){
+  const dpr = Math.min(devicePixelRatio || 1, 2);   // cap DPR = big GPU/CPU savings on retina
+  canvas.width  = Math.max(1, Math.round(innerWidth  * dpr));
+  canvas.height = Math.max(1, Math.round(innerHeight * dpr));
+  persp(proj, 55*Math.PI/180, canvas.width/canvas.height, 1, 600);
+  $('res').textContent = canvas.width + '\u00d7' + canvas.height;
+}
+addEventListener('resize', resize);
+
+/* ---------- sparkline ---------- */
+const spark = $('spark'), sctx = spark.getContext('2d');
+{ const d = Math.min(devicePixelRatio||1, 2);
+  spark.width = 160*d; spark.height = 36*d;
+  spark.style.width = '160px'; spark.style.height = '36px';
+  sctx.scale(d, d); }
+const samples = [];
+function drawSpark(){
+  sctx.clearRect(0, 0, 160, 36);
+  if (samples.length < 2) return;
+  const max = Math.max(20, ...samples) * 1.15;
+  const Y = v => 34 - (v/max)*30;
+  sctx.strokeStyle = 'rgba(255,180,84,.4)'; sctx.setLineDash([3,3]);
+  sctx.beginPath(); sctx.moveTo(0, Y(16.7)); sctx.lineTo(160, Y(16.7)); sctx.stroke();
+  sctx.setLineDash([]);
+  sctx.beginPath();
+  samples.forEach((v,i) => {
+    const x = i/(samples.length-1)*160;
+    i ? sctx.lineTo(x, Y(v)) : sctx.moveTo(x, Y(v));
+  });
+  sctx.strokeStyle = '#5fe0d3'; sctx.lineWidth = 1.4; sctx.stroke();
+}
+
+/* ---------- the entire frame loop ---------- */
+let running=false, raf=0, statTimer=0;
+let last=0, simT=0, frames=0, sumDt=0, sumSub=0, tickT=0;
+
+function frame(now){
+  raf = requestAnimationFrame(frame);
+  let dt = (now - last)/1000; last = now;
+  if (dt > 0.1) dt = 0.1;
+  simT += dt;
+
+  if (!RM && now - lastInput > 2500) tYaw += dt * 0.06;   // idle drift
+  const k = 1 - Math.exp(-dt*9);                          // smoothed camera
+  yaw += (tYaw-yaw)*k; pitch += (tPitch-pitch)*k; dist += (tDist-dist)*k;
+  const cp = Math.cos(pitch);
+  lookAt(view, cp*Math.sin(yaw)*dist, Math.sin(pitch)*dist, cp*Math.cos(yaw)*dist);
+
+  const t0 = performance.now();
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(U.uProj, false, proj);
+  gl.uniformMatrix4fv(U.uView, false, view);
+  gl.uniform1f(U.uTime, simT);
+  gl.uniform1f(U.uGrid, grid);
+  gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, grid*grid); // <- the ONE draw call
+  const submit = performance.now() - t0;
+
+  frames++; sumDt += dt; sumSub += submit;
+}
+
+function tick(){
+  const now = performance.now(), el = (now - tickT)/1000; tickT = now;
+  if (!frames) return;
+  const fps = frames/el, ms = sumDt/frames*1000, sub = sumSub/frames;
+  frames = sumDt = sumSub = 0;
+  const f = $('fps');
+  f.textContent = Math.round(fps);
+  f.className = fps >= 55 ? 'good' : fps >= 30 ? 'mid' : 'bad';
+  $('ms').textContent  = ms.toFixed(2) + ' ms';
+  $('sub').textContent = sub.toFixed(3) + ' ms';
+  samples.push(ms); if (samples.length > 56) samples.shift();
+  drawSpark();
+}
+
+function setRunning(r){
+  if (r === running) return;
+  running = r;
+  const dot = $('dot'), lbl = $('statLabel'), btn = $('pauseBtn');
+  if (r){
+    last = performance.now(); tickT = last; frames = sumDt = sumSub = 0;
+    raf = requestAnimationFrame(frame);
+    statTimer = setInterval(tick, 500);
+    dot.classList.remove('halt'); lbl.textContent = 'LIVE';
+    btn.textContent = '\u275A\u275A PAUSE';
+  } else {
+    cancelAnimationFrame(raf); clearInterval(statTimer);
+    dot.classList.add('halt'); lbl.textContent = 'HALTED \u00b7 CPU IDLE';
+    btn.textContent = '\u25B6 RESUME';
+    $('fps').textContent = '0'; $('fps').className = '';
+    $('ms').textContent = '0.00 ms'; $('sub').textContent = '0.000 ms';
+  }
+}
+$('pauseBtn').addEventListener('click', function(){ setRunning(!running); this.blur(); });
+
+addEventListener('keydown', e => {
+  if (e.code === 'Space'){ e.preventDefault(); setRunning(!running); }
+  const i = ['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code);
+  if (i >= 0) setPreset(i);
+});
+
+/* ---------- go ---------- */
+resize();
+setPreset(2);
+setRunning(true);
+})();
+</script>
+</body>
+</html>
